@@ -77,7 +77,7 @@ describe("parseUploadRequest", () => {
   it("accepts a supported clip", () => {
     expect(parseUploadRequest(ok)).toEqual({
       ok: true,
-      value: { name: "clip.mp4", bytes: 1000, type: "video/mp4", ext: "mp4" },
+      value: { name: "clip.mp4", bytes: 1000, type: "video/mp4", ext: "mp4", cleanOnly: false },
     });
     expect(parseUploadRequest({ ...ok, type: "" }).ok).toBe(true);
     expect(parseUploadRequest({ ...ok, bytes: MAX_UPLOAD_BYTES }).ok).toBe(true);
@@ -139,5 +139,33 @@ describe("reelIdOfKey", () => {
   it("is null for anything else", () => {
     expect(reelIdOfKey(`dev/reels/${REEL}/versions/v.json`)).toBeNull();
     expect(reelIdOfKey("dev/reels/not-a-uuid/source/original.mp4")).toBeNull();
+  });
+});
+
+describe("parseUploadRequest cleanOnly", () => {
+  const base = { name: "a.mp4", bytes: 10, type: "video/mp4" };
+
+  it("is false when missing", () => {
+    expect(parseUploadRequest(base)).toMatchObject({ ok: true, value: { cleanOnly: false } });
+  });
+
+  it("accepts a boolean", () => {
+    expect(parseUploadRequest({ ...base, cleanOnly: true })).toMatchObject({
+      ok: true,
+      value: { cleanOnly: true },
+    });
+    expect(parseUploadRequest({ ...base, cleanOnly: false })).toMatchObject({
+      ok: true,
+      value: { cleanOnly: false },
+    });
+  });
+
+  it("refuses anything else", () => {
+    for (const cleanOnly of ["true", 1, null, {}]) {
+      expect(parseUploadRequest({ ...base, cleanOnly })).toEqual({
+        ok: false,
+        reason: "clean-only",
+      });
+    }
   });
 });

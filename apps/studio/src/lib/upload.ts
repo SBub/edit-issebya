@@ -49,6 +49,8 @@ export interface UploadRequest {
   bytes: number;
   type: string;
   ext: string;
+  // Clean only: the reel is cut and sped up and nothing is added to it.
+  cleanOnly: boolean;
 }
 
 export type ParsedUpload = { ok: true; value: UploadRequest } | { ok: false; reason: string };
@@ -57,6 +59,7 @@ export function parseUploadRequest(input: {
   name?: unknown;
   bytes?: unknown;
   type?: unknown;
+  cleanOnly?: unknown;
 }): ParsedUpload {
   const name = typeof input.name === "string" ? input.name.trim() : "";
   if (name.length < 1 || name.length > MAX_NAME_LENGTH) return { ok: false, reason: "name" };
@@ -69,5 +72,9 @@ export function parseUploadRequest(input: {
   if (type !== "" && !type.startsWith("video/")) return { ok: false, reason: "type" };
   const ext = sourceExtension(name);
   if (!ext) return { ok: false, reason: "extension" };
-  return { ok: true, value: { name, bytes, type, ext } };
+  // Missing means false; anything else but a boolean is refused.
+  const raw = input.cleanOnly;
+  if (raw !== undefined && typeof raw !== "boolean") return { ok: false, reason: "clean-only" };
+  const cleanOnly = raw === true;
+  return { ok: true, value: { name, bytes, type, ext, cleanOnly } };
 }

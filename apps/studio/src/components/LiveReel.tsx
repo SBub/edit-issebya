@@ -437,7 +437,7 @@ export function LiveReel({
                 reelId={reel.id}
                 versionId={currentId}
                 jobs={jobs}
-                ownerEdit={ownerEdit}
+                ownerEdit={ownerEdit && !reel.clean_only}
                 editBlockedReason={exportingReason(jobs)}
               />
               <ProgressOverlay
@@ -452,15 +452,17 @@ export function LiveReel({
         }
         versions={
           <div className="flex h-full min-h-0 flex-col">
-            <FontPairPicker
-              reelId={reel.id}
-              profilePair={fontPair}
-              reelPair={reelFontPair}
-              blockedReason={blockedReason}
-              queueNote={queueNote}
-              jobs={jobs}
-              hasVersion={currentId !== null}
-            />
+            {reel.clean_only ? null : (
+              <FontPairPicker
+                reelId={reel.id}
+                profilePair={fontPair}
+                reelPair={reelFontPair}
+                blockedReason={blockedReason}
+                queueNote={queueNote}
+                jobs={jobs}
+                hasVersion={currentId !== null}
+              />
+            )}
             {/* The picker stays pinned on top; only this list scrolls (app_docs/studio-reel-layout.md). */}
             <div
               data-testid="versions-scroll"
@@ -473,13 +475,15 @@ export function LiveReel({
                 blockedReason={blockedReason}
                 notice={exportingReason(jobs) === null ? null : LEAVE_WHILE_EXPORTING}
                 action={
-                  <StartOverButton
-                    reelId={reel.id}
-                    blockedReason={blockedReason}
-                    queueNote={queueNote}
-                    jobs={jobs}
-                    hasVersion={currentId !== null}
-                  />
+                  reel.clean_only ? null : (
+                    <StartOverButton
+                      reelId={reel.id}
+                      blockedReason={blockedReason}
+                      queueNote={queueNote}
+                      jobs={jobs}
+                      hasVersion={currentId !== null}
+                    />
+                  )
                 }
               />
             </div>

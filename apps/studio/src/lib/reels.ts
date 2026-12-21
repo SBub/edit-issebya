@@ -2,7 +2,7 @@
 // never reaches the page by accident.
 export const REEL_COLUMNS = "id, status, source_name, created_at";
 export const REEL_DETAIL_COLUMNS =
-  "id, status, source_name, source_bytes, created_at, updated_at, current_version_id, preview_copies, footage_seconds, refusal_message";
+  "id, status, source_name, source_bytes, created_at, updated_at, current_version_id, preview_copies, footage_seconds, refusal_message, clean_only";
 
 // The reels grid: the summary plus the size, the preview copies and the
 // current version's key, from which the server derives (and signs) the
@@ -54,6 +54,8 @@ export interface ReelDetail extends ReelSummary {
   footage_seconds: number | string | null;
   // Why the footage was refused, in the owner's words; null unless refused.
   refusal_message: string | null;
+  // Clean only: cut and sped up, nothing added; the owner only reviews and exports.
+  clean_only: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

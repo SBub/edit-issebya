@@ -92,6 +92,8 @@ export function UploadForm() {
   const input = useRef<HTMLInputElement>(null);
   // The chosen clip, from the picker or a drop.
   const [chosen, setChosen] = useState<File | null>(null);
+  // Clean only: cut pauses and speed up, nothing added. Unchecked by default.
+  const [cleanOnly, setCleanOnly] = useState(false);
   const resume = useResumeRecord();
   const busy = state === "uploading";
 
@@ -159,10 +161,10 @@ export function UploadForm() {
     pending.current = file;
     setPercent(0);
     setState("uploading");
-    let outcome = await uploaderOf().start(
-      file,
-      resumed ? { key: resumed.key, uploadId: resumed.uploadId } : undefined,
-    );
+    let outcome = await uploaderOf().start(file, {
+      cleanOnly,
+      ...(resumed ? { resume: { key: resumed.key, uploadId: resumed.uploadId } } : {}),
+    });
     if (resumed && outcome.status === "failed" && resumeIsGone(outcome.answer)) {
       // The record names a reel that is gone (deleted, or no longer uploading):
       // the same file starts fresh at once, with no message.
@@ -170,7 +172,7 @@ export function UploadForm() {
       notify();
       resumed = null;
       setPercent(0);
-      outcome = await uploaderOf().start(file);
+      outcome = await uploaderOf().start(file, { cleanOnly });
     }
     pending.current = null;
     if (outcome.status === "finished") {
@@ -288,6 +290,18 @@ export function UploadForm() {
             <span className="text-sm text-muted">{CLIP_LIMITS}</span>
           </>
         )}
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          name="cleanOnly"
+          data-testid="upload-clean-only"
+          checked={cleanOnly}
+          disabled={busy}
+          onChange={(event) => setCleanOnly(event.target.checked)}
+          className="size-4 accent-primary"
+        />
+        Clean only: cut pauses and speed up, nothing added
       </label>
       <div className="flex gap-3">
         <button
