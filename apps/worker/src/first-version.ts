@@ -41,6 +41,8 @@ export interface FirstVersionRun {
   fingerprints: Record<string, string>;
   // The reel owner's font pair (`font-pair-store.ts`): the version is set in it.
   fontPair: FontPairId;
+  // False for a clean only reel: version 1 has an empty captions track.
+  captions?: boolean;
   newId?: () => string;
   // Where the engine record is logged, one line per version.
   log?: (line: string) => void;
@@ -74,6 +76,7 @@ export async function saveFirstVersion({
   keyPrefix,
   fingerprints,
   fontPair,
+  captions = true,
   newId = randomUUID,
   log = console.log,
 }: FirstVersionRun): Promise<void> {
@@ -110,6 +113,7 @@ export async function saveFirstVersion({
         transcript,
         { inputs, duration: retime.durationSeconds, fontPair },
         ISSEBYA_PRESET,
+        { captions },
       );
       const measurer = await editMeasurer(fontPair);
       const { tracks, record } = placeEdit(
@@ -135,7 +139,9 @@ export async function saveFirstVersion({
           request: null,
           model: null,
           promptVersion: null,
-          changeSummary: "automatic first version from the issebya style",
+          changeSummary: captions
+            ? "automatic first version from the issebya style"
+            : "clean only first version: cut and sped up, nothing added",
           checks,
           engineRecord: record,
           edit,
