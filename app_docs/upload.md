@@ -24,7 +24,8 @@ it only creates, signs, lists, completes and aborts.
 - The plugin runs in `companionEndpoint` mode pointed at `UPLOAD_ENDPOINT` (`/studio/api/uploads`,
   `apps/studio/src/lib/upload.ts`), with `shouldUseMultipart: true`, a fixed `getChunkSize`
   (`PART_SIZE_BYTES`: R2 requires every part but the last to be the same size), `allowedMetaFields:
-["bytes"]` (the create request carries the file's size) and `limit: 1`.
+["bytes", "cleanOnly"]` (the create request carries the file's size and the Clean only choice as
+  the string `"true"` or `"false"`) and `limit: 1`.
 - Parts go one at a time, each `PUT` straight to its own signed storage URL. A failed part request
   (a network error or a 5xx) is retried on its own by Uppy's built-in policy, three retries with
   backoff, and only that part is sent again.
@@ -113,6 +114,17 @@ signed-out caller gets `401`. Sign, list and abort need the reel still `uploadin
   transaction it also records the raw footage's `source` row in `stored_files` (step `upload`, the
   size from storage), once; a repeated call records nothing more. See `app_docs/storage.md`.
 
+### Clean only
+
+`UploadForm.tsx` has a checkbox, "Clean only: cut pauses and speed up, nothing added", unchecked by
+default and disabled while uploading (`data-testid="upload-clean-only"`). The create route turns the
+uploader's metadata into a boolean `cleanOnly`; `parseUploadRequest` accepts a boolean (missing is
+`false`, anything else is refused with `clean-only`) and `createUpload` writes `reels.clean_only`.
+`supabase/migrations/*_reels_clean_only.sql` adds `clean_only boolean not null default false` and
+grants `authenticated` insert on that column only: the flag is fixed at upload and no update grant
+exists. A resumed upload keeps the flag of the reel it resumes; the checkbox is not read again. What
+a clean only reel is and does: `app_docs/pipeline.md`, "Clean only".
+
 ### Resume
 
 `apps/studio/src/lib/upload-resume.ts` keeps one record in `localStorage` (`studio_upload_resume`:
@@ -180,7 +192,8 @@ Not done by the pipeline and not verified by it, any more than real network drop
   `apps/studio/src/app/api/e2e-storage-mock/[...key]/route.test.ts` (the part `PUT`).
 - DB (`yarn turbo run test:db --filter=./apps/studio`): `apps/studio/db-tests/rls.test.ts` covers
   `finish_upload` (one job, idempotent repeat, refused for another owner, no user or a bad size),
-  `fail_upload`, and `source_upload_id` (owner-only read, malformed or reused value refused).
+  `fail_upload`, `source_upload_id` (owner-only read, malformed or reused value refused) and
+  `clean_only` (owner insert, default false, never updated).
 - Unit: `upload.test.ts` also checks that `CLIP_ACCEPT` offers every accepted extension and that
   `CLIP_LIMITS` states `MAX_UPLOAD_BYTES`.
 - E2E: `apps/studio/e2e/reels.spec.ts` checks the dialog: the drop zone (dashed, black, square)
@@ -189,6 +202,11 @@ Not done by the pipeline and not verified by it, any more than real network drop
   cross (by role and name, no text, `title`, an `aria-hidden` SVG). `upload.spec.ts`,
   `multipart-upload.spec.ts` and `footage-refusal.spec.ts` pick through `setInputFiles` on the
   hidden input labelled `Clip` and check the chosen name in the zone.
+- E2E: `apps/studio/e2e/clean-only.spec.ts`: the checkbox is unchecked by default; a clean only
+  upload stores `clean_only`, the worker runs no `decide` step and saves version 1 with empty
+  captions and overlays, and the reel page has no Start over, font pair picker or Edit; a normal
+  upload stores `false` and keeps them. `upload.test.ts` and `upload-server.test.ts` cover
+  `cleanOnly`.
 - E2E: `apps/studio/e2e/multipart-upload.spec.ts`, five tests through the mock route: a 35 MiB clip
   goes up in four 10 MiB parts with a progress bar; one failed part is sent again alone and the
   upload completes; after a reload the same file sends only the missing parts; another user and a
@@ -216,6 +234,7 @@ Not done by the pipeline and not verified by it, any more than real network drop
 - Keep a fixed part size: every part but the last the same size.
 - Do not add Uppy UI packages; the uploader stays headless.
 - Never go to the reel after a finished upload before the bar shows 100.
+- Never let the owner change `clean_only` after the upload: no update grant, no control.
 - Keep the native file input in the DOM, inside the drop zone and labelled `Clip`; never replace it
   with a script-only picker. A drop only chooses the clip; it never starts the upload.
 

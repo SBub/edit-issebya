@@ -10,7 +10,7 @@ import { type UploadErrorAnswer, observeUploadAnswers } from "./upload-answers";
 // retried on its own (Uppy retries a network error or a 5xx three times with
 // backoff). Created per upload inside the component, never at module load.
 
-type UploadMeta = { bytes: number };
+type UploadMeta = { bytes: number; cleanOnly: string };
 
 // A failed outcome carries the last error answer of the upload routes (null
 // when none answered with an error, for example a network failure).
@@ -21,7 +21,10 @@ export type UploadOutcome =
 
 export interface Uploader {
   // Resolves when the upload finishes, fails or is cancelled.
-  start(file: File, resume?: { key: string; uploadId: string }): Promise<UploadOutcome>;
+  start(
+    file: File,
+    options?: { cleanOnly?: boolean; resume?: { key: string; uploadId: string } },
+  ): Promise<UploadOutcome>;
   // Aborts the upload: storage drops the parts, the reel becomes failed.
   cancel(): void;
   close(): void;
@@ -41,19 +44,20 @@ export function createUploader(handlers: {
     shouldUseMultipart: true,
     getChunkSize: () => PART_SIZE_BYTES,
     // The create request carries the file's size; name and type travel anyway.
-    allowedMetaFields: ["bytes"],
+    allowedMetaFields: ["bytes", "cleanOnly"],
     limit: 1,
   });
   let cancelled = false;
 
   return {
-    async start(file, resume) {
+    async start(file, options) {
+      const resume = options?.resume;
       cancelled = false;
       const id = uppy.addFile({
         name: file.name,
         type: file.type,
         data: file,
-        meta: { bytes: file.size },
+        meta: { bytes: file.size, cleanOnly: options?.cleanOnly ? "true" : "false" },
       });
       if (resume) {
         // A file with this state is resumed: the plugin lists the stored

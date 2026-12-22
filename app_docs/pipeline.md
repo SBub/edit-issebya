@@ -457,6 +457,22 @@ apps/worker/models/modnet_int8_13.onnx`; a file with another size or hash fails 
   written) when the reel already has a current version. Failed layout checks are stored on the
   version, never fatal. See `app_docs/edit-model.md`.
 
+### Clean only
+
+A reel uploaded with "Clean only" (`reels.clean_only`, `app_docs/upload.md`) is only cleaned: the
+fixed steps run as for any reel (pauses cut, speed adjusted), then nothing is added.
+`apps/worker/src/clean-only.ts` reads the flag once per job (`readCleanOnly`; a failed read throws, so
+the job fails and retries, never guessing either way; a missing reel row is false), so a retry
+behaves the same. `finishProcess` saves version 1 with `captions: false`
+(`saveFirstVersion`'s option, passed to `baselineEdit`'s `{ captions: false }`: an empty captions
+track, change summary "clean only first version: cut and sped up, nothing added") and never runs
+`decide`, so there is no hook call and no curator call. The default path is unchanged. A
+`start_over`, `relayout` or `owner_edit` job for a clean only reel is a no-op (`guardCleanOnly`
+logs one line and the job finishes with no new version); the studio hides their buttons (Edit,
+Start over, the font pair picker) on such a reel, while the preview, the versions list and Export
+stay. Tests: `apps/worker/src/clean-only.test.ts`, `first-version.test.ts`,
+`apps/studio/e2e/clean-only.spec.ts`.
+
 ### Head-track format
 
 `head-track.json` is an array with one entry per 0.25 s (entry `i` is `t = i * 0.25`), each either
@@ -744,6 +760,8 @@ inputs name the old retime outputs) does not re-run retime.
 ## Rules
 
 - No AI in the fixed steps.
+- Never add a component or a caption to a clean only reel: it runs no `decide` and its version 1
+  has no captions.
 - Every step declares everything it reads (inputs, settings, version) and reads nothing else.
 - Never overwrite a stored output; uploads are put-if-absent.
 - Word ids never change after transcribe; retime keeps them. Transcribe gives them once, by

@@ -52,13 +52,16 @@ function groups(list: Word[][], preset: Preset): Word[][][] {
 // over the whole reel (no cut-out), one caption per word or unit, starting
 // on its own word and ending on the last word of its group. No positions
 // (the layout engine sets them: `placeEdit`), no accents, transitions or sounds.
+// `captions: false` (a clean only reel) leaves the captions track empty.
 export function baselineEdit(
   transcript: Transcript,
   { inputs, duration, fontPair }: { inputs: EditInputs; duration: number; fontPair: FontPairId },
   preset: Preset,
+  { captions: withCaptions = true }: { captions?: boolean } = {},
 ): Edit {
   const captions: CaptionItem[] = [];
-  for (const group of groups(units(transcript.words, preset), preset)) {
+  const captionGroups = withCaptions ? groups(units(transcript.words, preset), preset) : [];
+  for (const group of captionGroups) {
     const last = group.at(-1)!.at(-1)!;
     for (const unit of group) {
       captions.push({

@@ -73,7 +73,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-function run(steps: ReturnType<typeof recordingSteps>["steps"]) {
+function run(steps: ReturnType<typeof recordingSteps>["steps"], captions?: boolean) {
   return saveFirstVersion({
     ctx: stepContext(steps, { clock: FROZEN_CLOCK }),
     storage,
@@ -82,6 +82,7 @@ function run(steps: ReturnType<typeof recordingSteps>["steps"]) {
     keyPrefix: PREFIX,
     fingerprints,
     fontPair: "classic",
+    ...(captions === undefined ? {} : { captions }),
     newId: () => VERSION_ID,
     log: () => {},
   });
@@ -131,6 +132,26 @@ describe("saveFirstVersion", () => {
     expect(done.call === "done" && done.summary).toMatch(
       /^version 1 saved, under a second, [\d.]+ KB$/,
     );
+  });
+
+  it("saves version 1 with an empty captions track when captions are off", async () => {
+    const { steps } = recordingSteps();
+    await run(steps, false);
+
+    const row = rows.get(VERSION_ID)!;
+    expect(row.change_summary).toBe("clean only first version: cut and sped up, nothing added");
+    const stored = JSON.parse(
+      new TextDecoder().decode(
+        (await storage.get(versionKey(PREFIX, TEST_JOB.reel_id, VERSION_ID)))!,
+      ),
+    );
+    expect(stored.tracks).toMatchObject({
+      captions: [],
+      overlays: [],
+      transitions: [],
+      sounds: [],
+    });
+    expect(stored.tracks.footage).toHaveLength(1);
   });
 
   it("records a hit and writes nothing when the reel already has a version", async () => {

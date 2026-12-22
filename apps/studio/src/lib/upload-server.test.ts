@@ -105,8 +105,30 @@ describe("createUpload", () => {
         source_name: "clip.mp4",
         source_key: answer.value.key,
         source_upload_id: UPLOAD,
+        clean_only: false,
       },
     ]);
+  });
+
+  it("writes clean_only when the owner asked for a clean only reel", async () => {
+    const { supabase, inserts } = client();
+    const answer = await createUpload(
+      { supabase, storage: storage(), errors, prefix: "dev/" },
+      { ...input, cleanOnly: true },
+    );
+    expect(answer.ok).toBe(true);
+    expect(inserts[0]).toMatchObject({ clean_only: true });
+  });
+
+  it("refuses a cleanOnly that is not a boolean", async () => {
+    const store = storage();
+    expect(
+      await createUpload(
+        { supabase: client().supabase, storage: store, errors, prefix: "dev/" },
+        { ...input, cleanOnly: "yes" },
+      ),
+    ).toMatchObject({ ok: false, status: 400, error: "clean-only" });
+    expect(store.createMultipartUpload).not.toHaveBeenCalled();
   });
 
   it("refuses a bad request before any call, and a signed-out caller", async () => {

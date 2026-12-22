@@ -42,6 +42,7 @@ import { toolPaths } from "./pipeline/tools.ts";
 import { supabaseExportStore } from "./render/export-store.ts";
 import { runRender } from "./render/render-step.ts";
 import { runRestore } from "./restore-step.ts";
+import { finishProcess, guardCleanOnly, readCleanOnly } from "./clean-only.ts";
 import { firstVersionId } from "./start-over.ts";
 import { withKeepAwake } from "./keep-awake.ts";
 import { type ReelSizeHolder, createReelSizeHolder, readReelSize } from "./reel-size.ts";
@@ -102,6 +103,8 @@ export async function processJob(
   const size: ReelSizeHolder | undefined = job.reel_id
     ? createReelSizeHolder(await readReelSize(db, job.reel_id))
     : undefined;
+  // Clean only: nothing is added to the reel (clean-only.ts).
+  const cleanOnly = job.reel_id ? await readCleanOnly(db, job.reel_id) : false;
   const { span, context: jobContext } = startJobSpan(telemetry, job, size);
   // Every read and write of the job is an `r2.get` or `r2.put` span under the
   // step or stage that made it (the job's span outside any step), and every
@@ -167,103 +170,124 @@ export async function processJob(
                 ownerFontPair: () => ownerFontPair(db, job.owner_id),
                 corrections: () => supabaseWordCorrections(db).read(reelOf(job)),
               });
-            await runJobKind(job, {
-              async process() {
-                const { fingerprints } = await runPipeline({
-                  ctx,
-                  storage,
-                  keyPrefix: config.keyPrefix,
-                  scratchDir,
-                  tools: toolPaths(),
-                  recordStored,
-                  checkFootage: true,
-                  runStep: stepDouble(process.env) ?? undefined,
-                });
-                // Before the first version, so a reel with a current version
-                // already says where its preview copies are. A reel that has a
-                // version keeps the copies recorded with it (keepsPreviewCopies).
-                if (!(await keepsPreviewCopies(rows, reelOf(job)))) {
-                  await recordPreviewCopies(db, reelOf(job), previewCopiesRefs(fingerprints));
-                }
-                await saveFirstVersion({
-                  ctx,
-                  storage,
-                  rows,
-                  blobs,
-                  keyPrefix: config.keyPrefix,
-                  fingerprints,
-                  fontPair: await ownerFontPair(db, job.owner_id),
-                });
-                // Never cached: a failed decide fails the job and version 1 stays
-                // current; a retried job decides again from the current version.
-                await decide();
-              },
-              restore: (versionId) =>
-                runRestore({ ctx, rows, blobs, keyPrefix: config.keyPrefix, versionId, cutouts }),
-              render: (versionId) =>
-                runRender({
-                  ctx,
-                  storage,
-                  rows,
-                  exports: supabaseExportStore(db),
-                  keyPrefix: config.keyPrefix,
-                  scratchDir,
-                  tools: toolPaths(),
-                  recordStored,
-                  versionId,
-                  cutouts,
-                  photos: supabasePhotoLibrary(db),
-                  discardExport: supabaseDiscardExport(db, rawStorage),
-                }),
-              // Start over (temporary, for testing): decide alone, no
-              // request, from version 1; saved as a new version.
-              start_over: async () => decide(await firstVersionId(db, reelOf(job))),
-              // A re-layout (font pairs): the current version placed again in the job's
-              // pair, from its own AI answers, with no AI call.
-              relayout: (fontPair) =>
-                runRelayout({
-                  ctx,
-                  storage,
-                  rows,
-                  blobs,
-                  keyPrefix: config.keyPrefix,
-                  scratchDir,
-                  tools: cutouts.tools,
-                  recordStored,
-                  fontPair,
-                  corrections: () => supabaseWordCorrections(db).read(reelOf(job)),
-                }),
-              // The owner's moves (app_docs/owner-edits.md): applied to the version
-              // the owner edited and saved as a new version, with no AI call.
-              owner_edit: (ownerEdit) =>
-                runOwnerEdit({
-                  ctx,
-                  storage,
-                  rows,
-                  blobs,
-                  keyPrefix: config.keyPrefix,
-                  scratchDir,
-                  tools: cutouts.tools,
-                  recordStored,
-                  ownerEdit,
-                  photos: supabasePhotoLibrary(db),
-                  corrections: supabaseWordCorrections(db),
-                }),
-              // A library photo: its two copies, then the AI's
-              // description and tags; no reel is touched.
-              describe_photo: (photoId) =>
-                runDescribePhotoJob({
-                  ctx,
-                  storage,
-                  store: supabasePhotoStore(db),
-                  ai: ai(),
-                  prompts: promptsOf(),
-                  tools: toolPaths(),
-                  keyPrefix: config.keyPrefix,
-                  scratchDir,
-                  photoId,
-                }),
-            });
+            await runJobKind(
+              job,
+              guardCleanOnly(
+                {
+                  async process() {
+                    const { fingerprints } = await runPipeline({
+                      ctx,
+                      storage,
+                      keyPrefix: config.keyPrefix,
+                      scratchDir,
+                      tools: toolPaths(),
+                      recordStored,
+                      checkFootage: true,
+                      runStep: stepDouble(process.env) ?? undefined,
+                    });
+                    // Before the first version, so a reel with a current version
+                    // already says where its preview copies are. A reel that has a
+                    // version keeps the copies recorded with it (keepsPreviewCopies).
+                    if (!(await keepsPreviewCopies(rows, reelOf(job)))) {
+                      await recordPreviewCopies(db, reelOf(job), previewCopiesRefs(fingerprints));
+                    }
+                    const fontPair = await ownerFontPair(db, job.owner_id);
+                    // Never cached: a failed decide fails the job and version 1 stays
+                    // current; a retried job decides again from the current version.
+                    // A clean only reel (read once per job, so a retry behaves the
+                    // same) has no captions and never decides.
+                    await finishProcess({
+                      cleanOnly,
+                      firstVersion: (captions) =>
+                        saveFirstVersion({
+                          ctx,
+                          storage,
+                          rows,
+                          blobs,
+                          keyPrefix: config.keyPrefix,
+                          fingerprints,
+                          fontPair,
+                          captions,
+                        }),
+                      decide: () => decide(),
+                    });
+                  },
+                  restore: (versionId) =>
+                    runRestore({
+                      ctx,
+                      rows,
+                      blobs,
+                      keyPrefix: config.keyPrefix,
+                      versionId,
+                      cutouts,
+                    }),
+                  render: (versionId) =>
+                    runRender({
+                      ctx,
+                      storage,
+                      rows,
+                      exports: supabaseExportStore(db),
+                      keyPrefix: config.keyPrefix,
+                      scratchDir,
+                      tools: toolPaths(),
+                      recordStored,
+                      versionId,
+                      cutouts,
+                      photos: supabasePhotoLibrary(db),
+                      discardExport: supabaseDiscardExport(db, rawStorage),
+                    }),
+                  // Start over (temporary, for testing): decide alone, no
+                  // request, from version 1; saved as a new version.
+                  start_over: async () => decide(await firstVersionId(db, reelOf(job))),
+                  // A re-layout (font pairs): the current version placed again in the job's
+                  // pair, from its own AI answers, with no AI call.
+                  relayout: (fontPair) =>
+                    runRelayout({
+                      ctx,
+                      storage,
+                      rows,
+                      blobs,
+                      keyPrefix: config.keyPrefix,
+                      scratchDir,
+                      tools: cutouts.tools,
+                      recordStored,
+                      fontPair,
+                      corrections: () => supabaseWordCorrections(db).read(reelOf(job)),
+                    }),
+                  // The owner's moves (app_docs/owner-edits.md): applied to the version
+                  // the owner edited and saved as a new version, with no AI call.
+                  owner_edit: (ownerEdit) =>
+                    runOwnerEdit({
+                      ctx,
+                      storage,
+                      rows,
+                      blobs,
+                      keyPrefix: config.keyPrefix,
+                      scratchDir,
+                      tools: cutouts.tools,
+                      recordStored,
+                      ownerEdit,
+                      photos: supabasePhotoLibrary(db),
+                      corrections: supabaseWordCorrections(db),
+                    }),
+                  // A library photo: its two copies, then the AI's
+                  // description and tags; no reel is touched.
+                  describe_photo: (photoId) =>
+                    runDescribePhotoJob({
+                      ctx,
+                      storage,
+                      store: supabasePhotoStore(db),
+                      ai: ai(),
+                      prompts: promptsOf(),
+                      tools: toolPaths(),
+                      keyPrefix: config.keyPrefix,
+                      scratchDir,
+                      photoId,
+                    }),
+                },
+                cleanOnly,
+              ),
+            );
           },
           finish: () => finishJob(db, config, job),
           fail: (tail, failure) => failJob(db, config, job, tail, failure),

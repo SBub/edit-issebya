@@ -357,6 +357,25 @@ describe("finish_upload", () => {
     }
     expect((await state(id)).reel).toEqual({ status: "uploading", source_bytes: null });
   });
+  it("lets the owner insert clean_only, default false, and never update it", async () => {
+    const id = crypto.randomUUID();
+    const plain = crypto.randomUUID();
+    const insert = (reel: string, extra: Record<string, unknown>) =>
+      clientA.from("reels").insert({
+        id: reel,
+        source_name: "c.mp4",
+        source_key: `dev/reels/${reel}/source/original.mp4`,
+        ...extra,
+      });
+    expect((await insert(id, { clean_only: true })).error).toBeNull();
+    expect((await insert(plain, {})).error).toBeNull();
+    const read = async (reel: string) =>
+      (await clientA.from("reels").select("clean_only").eq("id", reel).single()).data;
+    expect(await read(id)).toEqual({ clean_only: true });
+    expect(await read(plain)).toEqual({ clean_only: false });
+    await clientA.from("reels").update({ clean_only: false }).eq("id", id);
+    expect(await read(id)).toEqual({ clean_only: true });
+  });
   it("lets the owner insert source_upload_id, readable by the owner only", async () => {
     const id = crypto.randomUUID();
     const uploadId = `up-${crypto.randomUUID()}`;

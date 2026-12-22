@@ -104,7 +104,7 @@ async function uploadingReel(
 // browser sends its parts under.
 export async function createUpload(
   deps: Deps & { prefix: string | null },
-  input: { name?: unknown; bytes?: unknown; type?: unknown },
+  input: { name?: unknown; bytes?: unknown; type?: unknown; cleanOnly?: unknown },
 ): Promise<UploadAnswer<{ reelId: string; key: string; uploadId: string }>> {
   const parsed = parseUploadRequest(input);
   if (!parsed.ok) return fail(400, parsed.reason);
@@ -136,6 +136,7 @@ export async function createUpload(
     source_name: parsed.value.name,
     source_key: key,
     source_upload_id: uploadId,
+    clean_only: parsed.value.cleanOnly,
   });
   if (error) {
     // Logged without the file name.
